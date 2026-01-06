@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pecel AI - Dapur Mode</title>
+    <style>
+      :root {
+        --bg: #121212;
+        --card: #1e1e1e;
+        --primary: #ffd700; /* Kuning Pecel */
+        --text: #ffffff;
+        --green: #4caf50;
+        --red: #f44336;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Helvetica, Arial, sans-serif;
+        background-color: var(--bg);
+        color: var(--text);
+        margin: 0;
+        padding: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* TAB NAVIGATION */
+      .tabs {
+        display: flex;
+        background: var(--card);
+        padding: 10px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+      }
+      .tab-btn {
+        flex: 1;
+        padding: 15px;
+        background: none;
+        border: none;
+        color: #888;
+        font-size: 1.2rem;
+        font-weight: bold;
+        cursor: pointer;
+      }
+      .tab-btn.active {
+        color: var(--primary);
+        border-bottom: 3px solid var(--primary);
+      }
+
+      /* CONTENT AREA */
+      .content {
+        flex: 1;
+        padding: 20px;
+        overflow-y: auto;
+        display: none;
+      }
+      .content.active {
+        display: block;
+      }
+
+      /* --- MODE KASIR --- */
+      .mic-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 80%;
+      }
+      #micBtn {
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        background: var(--red);
+        border: none;
+        color: white;
+        font-size: 4rem;
+        box-shadow: 0 0 20px rgba(244, 67, 54, 0.5);
+        cursor: pointer;
+        transition: transform 0.2s;
+      }
+      #micBtn:active,
+      #micBtn.listening {
+        transform: scale(0.95);
+        background: #d32f2f;
+        box-shadow: 0 0 40px rgba(244, 67, 54, 0.8);
+      }
+      .status-text {
+        margin-top: 20px;
+        font-size: 1.2rem;
+        text-align: center;
+        color: #ccc;
+      }
+      .preview-box {
+        background: var(--card);
+        padding: 15px;
+        border-radius: 10px;
+        margin-top: 20px;
+        width: 100%;
+        border: 1px solid #333;
+      }
+
+      /* --- MODE DAPUR --- */
+      .order-card {
+        background: var(--card);
+        border-left: 5px solid var(--primary);
+        padding: 15px;
+        margin-bottom: 15px;
+        border-radius: 8px;
+        position: relative;
+        animation: slideIn 0.3s ease;
+      }
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+        border-bottom: 1px solid #333;
+        padding-bottom: 5px;
+      }
+      .cust-name {
+        font-size: 1.5rem;
+        font-weight: bold;
+        color: var(--primary);
+      }
+      .order-type {
+        font-size: 0.9rem;
+        padding: 4px 8px;
+        background: #333;
+        border-radius: 4px;
+        text-transform: uppercase;
+      }
+
+      .items-list {
+        margin: 10px 0;
+        font-size: 1.1rem;
+      }
+      .food-item {
+        color: #fff;
+        margin-bottom: 5px;
+        display: block;
+      }
+      .drink-item {
+        color: #aaa;
+        font-style: italic;
+        display: block;
+      }
+
+      .total-price {
+        font-weight: bold;
+        text-align: right;
+        color: var(--green);
+        margin-top: 10px;
+      }
+
+      .btn-done {
+        width: 100%;
+        padding: 12px;
+        background: var(--green);
+        border: none;
+        color: white;
+        font-weight: bold;
+        border-radius: 5px;
+        margin-top: 10px;
+        font-size: 1rem;
+      }
+
+      @keyframes slideIn {
+        from {
+          opacity: 0;
+          transform: translateY(20px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('kasir')">
+        🎤 ORDER
+      </button>
+      <button class="tab-btn" onclick="switchTab('dapur')">
+        👨‍🍳 DAPUR (<span id="queueCount">0</span>)
+      </button>
+    </div>
+
+    <div id="kasir" class="content active">
+      <div class="mic-container">
+        <button id="micBtn">🎙️</button>
+        <p class="status-text" id="status">Tahan tombol buat ngomong...</p>
+
+        <div class="preview-box">
+          <p><strong>Hasil Denger:</strong> <span id="rawText">-</span></p>
+          <p style="color: yellow; font-size: 0.9rem">
+            *Tes ngomong: "Budi ayam goreng dua nasi uduk dua es teh satu makan
+            sini"
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div id="dapur" class="content">
+      <div id="kitchenList"></div>
+    </div>
+
+    <script>
+      // --- KONFIGURASI HARGA (DUMMY) ---
+      const PRICES = {
+        ayam: 15000,
+        lele: 12000,
+        bebek: 25000,
+        nasi: 5000,
+        teh: 4000,
+        jeruk: 5000,
+      };
+
+      // --- SETUP VOICE ---
+      const SpeechRecognition =
+        window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition;
+      let isListening = false;
+
+      if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = "id-ID"; // Bahasa Indonesia
+        recognition.continuous = true;
+        recognition.interimResults = true;
+
+        recognition.onstart = () => {
+          isListening = true;
+          document.getElementById("micBtn").classList.add("listening");
+          document.getElementById("status").innerText = "Dengerin...";
+        };
+
+        recognition.onresult = (event) => {
+          let finalText = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcript = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+              finalText += transcript + " ";
+            }
+          }
+          if (finalText.trim()) {
+            document.getElementById("rawText").innerText = finalText.trim();
+            processOrder(finalText.trim());
+          }
+        };
+
+        recognition.onend = () => {
+          isListening = false;
+          document.getElementById("micBtn").classList.remove("listening");
+          document.getElementById("status").innerText =
+            "Tahan tombol buat ngomong...";
+        };
+
+        recognition.onerror = (event) => {
+          console.error("Speech recognition error:", event.error);
+        };
+      } else {
+        alert(
+          "Browser lo ga support Speech API bro. Pake Chrome di Android/PC."
+        );
+      }
+
+      function startListening() {
+        if (recognition && !isListening) {
+          recognition.start();
+        }
+      }
+
+      function stopListening() {
+        if (recognition && isListening) {
+          recognition.stop();
+        }
+      }
+
+      // --- LOGIC PARSING (OTAKNYA) ---
+      function processOrder(text) {
+        text = text.toLowerCase();
+
+        // 1. Cari Nama (Asumsi kata pertama adalah nama, kalo simple)
+        let words = text.split(" ");
+        let nama = words[0].toUpperCase();
+
+        // 2. Cari Tipe (Makan sini/Bungkus)
+        let type =
+          text.includes("bungkus") || text.includes("pulang")
+            ? "TAKE AWAY"
+            : "DINE IN";
+
+        // 3. Cari Menu & Jumlah (Logic Regex Sederhana)
+        // Pola: Mencari kata kunci menu
+        let items = [];
+        let total = 0;
+
+        const keywords = Object.keys(PRICES);
+
+        // Logic bodoh tapi jalan: Loop kata kunci, liat ada angka ga di deketnya
+        // Misal: "Dua Ayam" atau "Ayam Dua"
+        // Kita pake konversi angka text ke number simple (satu->1, dua->2)
+        const textNumbers = {
+          satu: 1,
+          dua: 2,
+          tiga: 3,
+          empat: 4,
+          lima: 5,
+          enam: 6,
+          1: 1,
+          2: 2,
+          3: 3,
+          4: 4,
+          5: 5,
+        };
+
+        keywords.forEach((key) => {
+          if (text.includes(key)) {
+            // Cari jumlah default 1
+            let qty = 1;
+
+            // Cek kata sebelum atau sesudah keyword buat cari angka
+            let index = words.indexOf(key);
+            if (index > -1) {
+              let prev = words[index - 1];
+              let next = words[index + 1];
+              if (textNumbers[prev]) qty = textNumbers[prev];
+              else if (textNumbers[next]) qty = textNumbers[next];
+            }
+
+            let price = PRICES[key] * qty;
+            total += price;
+
+            // Kategori Makanan vs Minuman
+            let category = key === "teh" || key === "jeruk" ? "drink" : "food";
+            items.push({ name: key, qty: qty, cat: category });
+          }
+        });
+
+        if (items.length === 0 && text.length > 5) {
+          alert(
+            "Gak nangkep menu bro. Coba sebut 'Ayam', 'Lele', 'Nasi', atau 'Teh'."
+          );
+          return;
+        }
+
+        addOrderToKitchen(nama, items, type, total);
+      }
+
+      // --- LOGIC UI DAPUR ---
+      let queue = 0;
+
+      function addOrderToKitchen(nama, items, type, total) {
+        queue++;
+        updateQueueCount();
+
+        const container = document.getElementById("kitchenList");
+
+        // Bikin HTML Card
+        let foodHtml = items
+          .filter((i) => i.cat === "food")
+          .map(
+            (i) =>
+              `<span class="food-item">🍗 ${
+                i.qty
+              }x ${i.name.toUpperCase()}</span>`
+          )
+          .join("");
+        let drinkHtml = items
+          .filter((i) => i.cat === "drink")
+          .map(
+            (i) =>
+              `<span class="drink-item">🥤 ${
+                i.qty
+              }x ${i.name.toUpperCase()}</span>`
+          )
+          .join("");
+
+        const card = document.createElement("div");
+        card.className = "order-card";
+        card.id = "order-" + Date.now();
+        card.innerHTML = `
+                <div class="card-header">
+                    <span class="cust-name">${nama}</span>
+                    <span class="order-type" style="background:${
+                      type === "DINE IN" ? "#333" : "#b71c1c"
+                    }">${type}</span>
+                </div>
+                <div class="items-list">
+                    ${foodHtml}
+                    ${drinkHtml}
+                </div>
+                <div class="total-price">Rp ${total.toLocaleString()}</div>
+                <button class="btn-done" onclick="finishOrder(this)">✅ BERES (SWIPE)</button>
+            `;
+
+        container.prepend(card); // Taro paling atas
+
+        // Pindah tab otomatis biar lo liat hasilnya
+        // switchTab('dapur');
+        alert(`Orderan ${nama} masuk!`);
+      }
+
+      function finishOrder(btn) {
+        // Hapus kartu
+        btn.parentElement.remove();
+        queue--;
+        updateQueueCount();
+      }
+
+      function updateQueueCount() {
+        document.getElementById("queueCount").innerText = queue;
+      }
+
+      function switchTab(tabName) {
+        document
+          .querySelectorAll(".content")
+          .forEach((el) => el.classList.remove("active"));
+        document
+          .querySelectorAll(".tab-btn")
+          .forEach((el) => el.classList.remove("active"));
+
+        document.getElementById(tabName).classList.add("active");
+
+        // Highlight button
+        const btnIdx = tabName === "kasir" ? 0 : 1;
+        document.querySelectorAll(".tab-btn")[btnIdx].classList.add("active");
+      }
+    </script>
+  </body>
+</html>
